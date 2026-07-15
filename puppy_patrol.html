@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Puppy Patrol: Paw Defense</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome for nice clean icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1e293b;
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+            touch-action: none;
+        }
+        /* Elegant custom animations */
+        @keyframes pulse-glow {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 15px rgba(34, 197, 94, 0.6); }
+            50% { transform: scale(1.05); box-shadow: 0 0 25px rgba(34, 197, 94, 0.9); }
+        }
+        .pulse-btn {
+            animation: pulse-glow 2s infinite ease-in-out;
+        }
+        /* Custom scrollbar for shop */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="text-slate-100 flex h-screen w-screen overflow-hidden">
+
+    <!-- Main Game Area -->
+    <div class="relative flex-grow h-full bg-slate-900">
+        <!-- Canvas containing the map, path, and defense action -->
+        <canvas id="gameCanvas" class="w-full h-full"></canvas>
+
+        <!-- Top HUD overlay (Paws & Lives left-aligned) -->
+        <div class="absolute top-4 left-4 flex gap-4 pointer-events-none z-10">
+            <div class="flex items-center gap-2 bg-slate-950/80 backdrop-blur-md px-4 py-2 rounded-xl border border-slate-800 shadow-xl">
+                <span class="text-2xl">🐾</span>
+                <div>
+                    <p class="text-xs text-slate-400 uppercase font-bold tracking-wider">Paw Coins</p>
+                    <p id="paw-count" class="text-xl font-black text-amber-400">150</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 bg-slate-950/80 backdrop-blur-md px-4 py-2 rounded-xl border border-slate-800 shadow-xl">
+                <span class="text-2xl">❤️</span>
+                <div>
+                    <p class="text-xs text-slate-400 uppercase font-bold tracking-wider">Lives</p>
+                    <p id="life-count" class="text-xl font-black text-rose-500">10</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 bg-slate-950/80 backdrop-blur-md px-4 py-2 rounded-xl border border-slate-800 shadow-xl">
+                <span class="text-2xl">🏆</span>
+                <div>
+                    <p class="text-xs text-slate-400 uppercase font-bold tracking-wider">Current Round</p>
+                    <p id="round-count" class="text-xl font-black text-cyan-400">Ready</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Touch-to-Place active indicator -->
+        <div id="placement-indicator" class="hidden absolute top-4 left-1/2 -translate-x-1/2 bg-amber-500 text-slate-950 font-bold px-6 py-3 rounded-full shadow-2xl flex items-center gap-3 animate-bounce">
+            <span id="indicator-emoji" class="text-2xl"></span>
+            <span>Click on the map to place!</span>
+            <button onclick="cancelPlacement()" class="bg-amber-950/20 hover:bg-amber-950/40 px-2 py-0.5 rounded-md text-xs">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Right Side Control Panel -->
+    <aside class="w-80 h-full bg-slate-950 border-l border-slate-800 flex flex-col justify-between p-6 z-20 shadow-2xl flex-shrink-0">
+        
+        <!-- Header Info -->
+        <div>
+            <div class="flex items-center gap-3 mb-6">
+                <div class="bg-green-600/20 p-2 rounded-xl border border-green-500/30 text-green-400 text-2xl">
+                    <i class="fa-solid fa-shield-dog animate-bounce"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-black tracking-tight text-white">Puppy Patrol</h1>
+                    <p class="text-xs text-emerald-400 font-semibold uppercase tracking-wider">Tactical Paw Defense</p>
+                </div>
+            </div>
+
+            <hr class="border-slate-800 my-4" />
+
+            <!-- Spawner Round Controller -->
+            <div class="bg-slate-900 p-4 rounded-xl border border-slate-800 mb-6">
+                <h3 class="text-sm font-bold text-slate-300 mb-2">Round Control Panel</h3>
+                <p id="round-status-desc" class="text-xs text-slate-400 mb-4">Click below to release the next waves of cats!</p>
+                <button id="start-round-btn" onclick="startNextRound()" class="pulse-btn w-full bg-green-500 hover:bg-green-400 text-slate-950 font-black py-3 rounded-xl transition duration-150 flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-play"></i> START ROUND <span id="next-round-num">1</span>
+                </button>
+            </div>
+
+            <!-- Tower Shop Title -->
+            <div class="mb-3">
+                <h3 class="text-sm font-black text-slate-300 uppercase tracking-widest">Deploy Dogs</h3>
+                <p class="text-xs text-slate-500">Drag a dog onto the map, or click and place!</p>
+            </div>
+
+            <!-- Dog Shop List -->
+            <div class="space-y-3 custom-scroll overflow-y-auto max-h-[380px] pr-1">
+                <!-- Puppy Tower Item -->
+                <div draggable="true" ondragstart="dragTower(event, 'puppy')" onclick="selectTowerForPlacement('puppy')"
+                     class="group relative flex items-center justify-between p-3 bg-slate-900 hover:bg-slate-850 border border-slate-800 hover:border-slate-700 rounded-xl cursor-grab active:cursor-grabbing transition duration-150 shadow-md">
+                    <div class="flex items-center gap-3">
+                        <div class="text-4xl bg-blue-500/10 p-2 rounded-lg border border-blue-500/20">🐶</div>
+                        <div>
+                            <h4 class="font-bold text-sm text-white group-hover:text-blue-400 transition">Puppy Patrol</h4>
+                            <p class="text-xs text-slate-400">Fast, single bone-throw</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs font-bold text-slate-400 block">COST</span>
+                        <span class="text-sm font-black text-amber-400">🐾 50</span>
+                    </div>
+                </div>
+
+                <!-- Husky Tower Item -->
+                <div draggable="true" ondragstart="dragTower(event, 'husky')" onclick="selectTowerForPlacement('husky')"
+                     class="group relative flex items-center justify-between p-3 bg-slate-900 hover:bg-slate-850 border border-slate-800 hover:border-slate-700 rounded-xl cursor-grab active:cursor-grabbing transition duration-150 shadow-md">
+                    <div class="flex items-center gap-3">
+                        <div class="text-4xl bg-cyan-500/10 p-2 rounded-lg border border-cyan-500/20">🐕</div>
+                        <div>
+                            <h4 class="font-bold text-sm text-white group-hover:text-cyan-400 transition">Husky Frost</h4>
+                            <p class="text-xs text-slate-400">Launches ice slowing cats</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs font-bold text-slate-400 block">COST</span>
+                        <span class="text-sm font-black text-amber-400">🐾 120</span>
+                    </div>
+                </div>
+
+                <!-- Bulldog Tower Item -->
+                <div draggable="true" ondragstart="dragTower(event, 'bulldog')" onclick="selectTowerForPlacement('bulldog')"
+                     class="group relative flex items-center justify-between p-3 bg-slate-900 hover:bg-slate-850 border border-slate-800 hover:border-slate-700 rounded-xl cursor-grab active:cursor-grabbing transition duration-150 shadow-md">
+                    <div class="flex items-center gap-3">
+                        <div class="text-4xl bg-orange-500/10 p-2 rounded-lg border border-orange-500/20">🦮</div>
+                        <div>
+                            <h4 class="font-bold text-sm text-white group-hover:text-orange-400 transition">Bulldog Woof</h4>
+                            <p class="text-xs text-slate-400">Heavy AOE bark wave</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs font-bold text-slate-400 block">COST</span>
+                        <span class="text-sm font-black text-amber-400">🐾 250</span>
+                    </div>
+                </div>
+
+                <!-- Poodle Sharpshooter Item -->
+                <div draggable="true" ondragstart="dragTower(event, 'poodle')" onclick="selectTowerForPlacement('poodle')"
+                     class="group relative flex items-center justify-between p-3 bg-slate-900 hover:bg-slate-850 border border-slate-800 hover:border-slate-700 rounded-xl cursor-grab active:cursor-grabbing transition duration-150 shadow-md">
+                    <div class="flex items-center gap-3">
+                        <div class="text-4xl bg-purple-500/10 p-2 rounded-lg border border-purple-500/20">🐩</div>
+                        <div>
+                            <h4 class="font-bold text-sm text-white group-hover:text-purple-400 transition">Poodle Sniper</h4>
+                            <p class="text-xs text-slate-400">Extreme range, high dmg</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs font-bold text-slate-400 block">COST</span>
+                        <span class="text-sm font-black text-amber-400">🐾 350</span>
+                    </div>
+                </div>
+
+                <!-- Golden Retriever Item -->
+                <div draggable="true" ondragstart="dragTower(event, 'golden')" onclick="selectTowerForPlacement('golden')"
+                     class="group relative flex items-center justify-between p-3 bg-slate-900 hover:bg-slate-850 border border-slate-800 hover:border-slate-700 rounded-xl cursor-grab active:cursor-grabbing transition duration-150 shadow-md">
+                    <div class="flex items-center gap-3">
+                        <div class="text-4xl bg-yellow-500/10 p-2 rounded-lg border border-yellow-500/20">🐕‍🦺</div>
+                        <div>
+                            <h4 class="font-bold text-sm text-white group-hover:text-yellow-400 transition">Golden Retriever</h4>
+                            <p class="text-xs text-slate-400">Fast, consistent damage</p>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs font-bold text-slate-400 block">COST</span>
+                        <span class="text-sm font-black text-amber-400">🐾 180</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tips and Info Footer -->
+        <div class="bg-slate-900/50 border border-slate-850 p-3 rounded-lg text-[11px] text-slate-500">
+            <span class="font-bold text-slate-400 block mb-1">💡 Quick Pro Tip:</span>
+            Place Husky Frost dogs near corners so their slowing attacks keep cats under fire from multiple Puppy patrols!
+        </div>
+    </aside>
+
+    <!-- Game Over Modal -->
+    <div id="game-over-modal" class="hidden fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center">
+        <div class="bg-slate-900 border border-slate-800 p-8 rounded-2xl max-w-sm w-full text-center shadow-2xl animate-bounce">
+            <div class="text-6xl mb-4">😿</div>
+            <h2 class="text-2xl font-black text-red-500 mb-2">Defense Collapsed!</h2>
+            <p class="text-sm text-slate-400 mb-6">The cats broke through your defenses. Keep grooming your pups and try again!</p>
+            <button onclick="restartGame()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3 rounded-xl transition duration-150">
+                Restart Mission 🔄
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const pawDisplay = document.getElementById('paw-count');
+        const lifeDisplay = document.getElementById('life-count');
+        const roundDisplay = document.getElementById('round-count');
+        const startBtn = document.getElementById('start-round-btn');
+        const nextRoundText = document.getElementById('next-round-num');
+        const gameOverModal = document.getElementById('game-over-modal');
+        const placementIndicator = document.getElementById('placement-indicator');
+
+        // Game balance and state variables
+        let paws = 150;
+        let lives = 10;
+        let towers = [];
+        let enemies = [];
+        let projectiles = [];
+        let frame = 0;
+        let draggedTowerType = null;
+        let selectedPlacementType = null; // Used for touch click-to-place
+        
+        // Round management variables
+        let currentRound = 0;
+        let roundInProgress = false;
+        let enemiesLeftToSpawn = 0;
+        let enemySpawnTimer = 0;
+        let enemyBaseHealth = 12; // Lowered starting cat health for initial simplicity as requested
+
+        // Track path (Coordinates scaled relative to base game resolution of 1000x600)
+        const baseWidth = 1000;
+        const baseHeight = 600;
+        const basePath = [
+            {x: 0, y: 150}, 
+            {x: 250, y: 150}, 
+            {x: 250, y: 380},
+            {x: 550, y: 380}, 
+            {x: 550, y: 180}, 
+            {x: 780, y: 180},
+            {x: 780, y: 500}, 
+            {x: 1050, y: 500}
+        ];
+
+        // Fetch responsive scaled points for gameplay coordinates
+        function getScaledPath() {
+            const scaleX = canvas.width / baseWidth;
+            const scaleY = canvas.height / baseHeight;
+            return basePath.map(p => ({
+                x: p.x * scaleX,
+                y: p.y * scaleY
+            }));
+        }
+
+        class Tower {
+            constructor(x, y, type) {
+                this.x = x; 
+                this.y = y; 
+                this.type = type;
+                this.stats = {
+                    puppy: { range: 140, dmg: 5, cooldown: 30, emoji: '🐶', color: '#3b82f6', projColor: '#fbbf24', shape: 'dog' },
+                    husky: { range: 160, dmg: 3, cooldown: 45, emoji: '🐕', color: '#06b6d4', projColor: '#22d3ee', shape: 'husky' },
+                    bulldog: { range: 110, dmg: 12, cooldown: 80, emoji: '🦮', color: '#64748b', projColor: '#f97316', shape: 'bulldog' },
+                    poodle: { range: 250, dmg: 20, cooldown: 120, emoji: '🐩', color: '#a855f7', projColor: '#d946ef', shape: 'dog' },
+                    golden: { range: 150, dmg: 6, cooldown: 20, emoji: '🐕‍🦺', color: '#eab308', projColor: '#facc15', shape: 'dog' }
+                }[type];
+                this.timer = 0;
+                this.isHovered = false;
+            }
+
+            draw() {
+                // Determine scaled sizes based on actual window size
+                const scale = Math.min(canvas.width / baseWidth, canvas.height / baseHeight);
+                const radius = 26 * scale;
+
+                // Draw base circle background
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Colorful glowing border outline representing unit class
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = this.stats.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
+                ctx.stroke();
+
+                // Draw subtle tower range radius indicator when hovered or placement is pending
+                if (this.isHovered) {
+                    ctx.fillStyle = `${this.stats.color}11`; // extremely faint fill
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.stats.range * scale, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = `${this.stats.color}44`; // dashed border
+                    ctx.setLineDash([5, 5]);
+                    ctx.stroke();
+                    ctx.setLineDash([]); // Reset line dash
+                }
+
+                // Render precise Emoji visualizer
+                ctx.font = `${28 * scale}px Arial`;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText(this.stats.emoji, this.x, this.y);
+            }
+
+            update() {
+                this.timer++;
+                const scale = Math.min(canvas.width / baseWidth, canvas.height / baseHeight);
+                const currentRange = this.stats.range * scale;
+
+                if (this.timer >= this.stats.cooldown) {
+                    if (this.stats.shape === 'bulldog') {
+                        // Bulldog performs AOE Bark attack on all nearby cat enemies
+                        let targets = enemies.filter(e => Math.hypot(e.x - this.x, e.y - this.y) < currentRange);
+                        if (targets.length > 0) {
+                            targets.forEach(t => t.health -= this.stats.dmg);
+                            
+                            // Visual shockwave effect
+                            ctx.strokeStyle = 'rgba(249, 115, 22, 0.4)';
+                            ctx.lineWidth = 4;
+                            ctx.beginPath(); 
+                            ctx.arc(this.x, this.y, currentRange, 0, Math.PI * 2); 
+                            ctx.stroke();
+                            
+                            this.timer = 0;
+                        }
+                    } else {
+                        // Puppy and Husky fire projectiles at the single leading cat
+                        let target = enemies.find(e => Math.hypot(e.x - this.x, e.y - this.y) < currentRange);
+                        if (target) {
+                            projectiles.push(new Projectile(this.x, this.y, target, this.stats.dmg, this.type, this.stats.projColor));
+                            this.timer = 0;
+                        }
+                    }
+                }
+            }
+        }
+
+        class Enemy {
+            constructor(health) {
+                const scaledPath = getScaledPath();
+                this.x = scaledPath[0].x; 
+                this.y = scaledPath[0].y;
+                this.pathIndex = 0;
+                this.health = health;
+                this.maxHealth = health;
+                this.speed = 1.3;
+                this.slowedUntil = 0;
+            }
+
+            draw() {
+                const scale = Math.min(canvas.width / baseWidth, canvas.height / baseHeight);
+                const charSize = 25 * scale;
+
+                // Draw cat emoji
+                ctx.font = `${charSize}px Arial`;
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText('🐱', this.x, this.y);
+
+                // Draw custom floating health bar
+                const barWidth = 24 * scale;
+                const barHeight = 4 * scale;
+                const barYOffset = 18 * scale;
+
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.8)'; 
+                ctx.fillRect(this.x - barWidth/2, this.y - barYOffset, barWidth, barHeight);
+
+                // Color dynamic: green to orange to red health status
+                const healthPct = Math.max(0, this.health / this.maxHealth);
+                if (healthPct > 0.5) {
+                    ctx.fillStyle = '#22c55e'; // Green
+                } else if (healthPct > 0.2) {
+                    ctx.fillStyle = '#f59e0b'; // Orange
+                } else {
+                    ctx.fillStyle = '#ef4444'; // Red
+                }
+                ctx.fillRect(this.x - barWidth/2, this.y - barYOffset, barWidth * healthPct, barHeight);
+            }
+
+            move() {
+                const scaledPath = getScaledPath();
+                let currentSpeed = (this.slowedUntil > frame) ? this.speed * 0.4 : this.speed;
+                let target = scaledPath[this.pathIndex + 1];
+
+                if (!target) { 
+                    lives--; 
+                    enemies.splice(enemies.indexOf(this), 1); 
+                    return; 
+                }
+
+                let dx = target.x - this.x;
+                let dy = target.y - this.y;
+                let dist = Math.hypot(dx, dy);
+
+                if (dist < currentSpeed) {
+                    this.pathIndex++;
+                } else { 
+                    this.x += (dx / dist) * currentSpeed; 
+                    this.y += (dy / dist) * currentSpeed; 
+                }
+            }
+        }
+
+        class Projectile {
+            constructor(x, y, target, dmg, type, color) {
+                this.x = x; 
+                this.y = y; 
+                this.target = target; 
+                this.dmg = dmg; 
+                this.type = type;
+                this.color = color;
+            }
+
+            draw() { 
+                const scale = Math.min(canvas.width / baseWidth, canvas.height / baseHeight);
+                ctx.fillStyle = this.color; 
+                ctx.beginPath(); 
+                ctx.arc(this.x, this.y, 6 * scale, 0, Math.PI*2); 
+                ctx.fill(); 
+            }
+
+            update() {
+                let dx = this.target.x - this.x;
+                let dy = this.target.y - this.y;
+                let dist = Math.hypot(dx, dy);
+
+                if (dist < 10) {
+                    this.target.health -= this.dmg;
+                    if (this.type === 'husky') {
+                        // Freeze / slow impact
+                        this.target.slowedUntil = frame + 60; // 1 second slow duration
+                    }
+                    projectiles.splice(projectiles.indexOf(this), 1);
+                } else { 
+                    this.x += (dx / dist) * 12; 
+                    this.y += (dy / dist) * 12; 
+                }
+            }
+        }
+
+        function startNextRound() {
+            if (roundInProgress) return;
+
+            currentRound++;
+            roundInProgress = true;
+            enemiesLeftToSpawn = 5 + (currentRound * 3); // Dynamic enemy sizing per round
+            enemyBaseHealth = 12 + (currentRound * 4); // Incremental balanced scaling
+            
+            // UI Button adjustments
+            startBtn.disabled = true;
+            startBtn.classList.remove('bg-green-500', 'hover:bg-green-400', 'pulse-btn');
+            startBtn.classList.add('bg-slate-800', 'text-slate-500', 'cursor-not-allowed');
+            startBtn.innerHTML = `<i class="fa-solid fa-spinner animate-spin"></i> DEFENDING WAVE...`;
+
+            document.getElementById('round-status-desc').innerText = "Cat wave spawned! Dogs defend!";
+            roundDisplay.innerText = `Round ${currentRound}`;
+        }
+
+        function endRound() {
+            roundInProgress = false;
+            paws += 40 + (currentRound * 10); // Round win reward bonus
+            
+            // Update UI 
+            startBtn.disabled = false;
+            startBtn.classList.remove('bg-slate-800', 'text-slate-500', 'cursor-not-allowed');
+            startBtn.classList.add('bg-green-500', 'hover:bg-green-400', 'pulse-btn');
+            nextRoundText.innerText = currentRound + 1;
+            startBtn.innerHTML = `<i class="fa-solid fa-play"></i> START ROUND <span id="next-round-num">${currentRound + 1}</span>`;
+
+            document.getElementById('round-status-desc').innerText = `Round ${currentRound} Complete! Earned bonus Paw Coins!`;
+        }
+
+        // Drag-and-drop actions
+        function dragTower(e, type) { 
+            draggedTowerType = type; 
+            
+            // Create a custom drag image using the emoji
+            const emojiMap = { puppy: '🐶', husky: '🐕', bulldog: '🦮', poodle: '🐩', golden: '🐕‍🦺' };
+            const dragImg = document.createElement('div');
+            dragImg.innerText = emojiMap[type];
+            dragImg.style.fontSize = '40px';
+            dragImg.style.position = 'absolute';
+            dragImg.style.top = '-100px'; // Move off screen
+            document.body.appendChild(dragImg);
+            e.dataTransfer.setDragImage(dragImg, 20, 20);
+            
+            // Clean up the element after the drag starts
+            setTimeout(() => document.body.removeChild(dragImg), 0);
+        }
+
+        // Alternate touch-to-place system
+        function selectTowerForPlacement(type) {
+            const costs = { puppy: 50, husky: 120, bulldog: 250, poodle: 350, golden: 180 };
+            const emojiMap = { puppy: '🐶', husky: '🐕', bulldog: '🦮', poodle: '🐩', golden: '🐕‍🦺' };
+            
+            if (paws < costs[type]) {
+                console.log("Not enough Paw Coins!");
+                return;
+            }
+            selectedPlacementType = type;
+            document.getElementById('indicator-emoji').innerText = emojiMap[type];
+            placementIndicator.classList.remove('hidden');
+        }
+
+        function cancelPlacement() {
+            selectedPlacementType = null;
+            placementIndicator.classList.add('hidden');
+        }
+
+        // Setup drop zones and interactions
+        canvas.addEventListener('dragover', (e) => e.preventDefault());
+        
+        canvas.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            deployTowerAt(x, y, draggedTowerType);
+            draggedTowerType = null;
+        });
+
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            if (selectedPlacementType) {
+                deployTowerAt(x, y, selectedPlacementType);
+                cancelPlacement();
+            }
+        });
+
+        // Track pointer coordinates to handle hovered visual overlays
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            towers.forEach(t => {
+                const dist = Math.hypot(t.x - mouseX, t.y - mouseY);
+                t.isHovered = dist < 26; // Match base hitbox radius
+            });
+        });
+
+        function deployTowerAt(x, y, type) {
+            if (!type) return;
+            const costs = { puppy: 50, husky: 120, bulldog: 250, poodle: 350, golden: 180 };
+            const currentCost = costs[type];
+
+            // Validate currency 
+            if (paws < currentCost) return;
+
+            // Restrict from placing dogs directly blocking the road path
+            const scaledPath = getScaledPath();
+            let isNearPath = false;
+            for (let i = 0; i < scaledPath.length - 1; i++) {
+                const p1 = scaledPath[i];
+                const p2 = scaledPath[i+1];
+                
+                // Get minimum distance from point to segment
+                const A = x - p1.x;
+                const B = y - p1.y;
+                const C = p2.x - p1.x;
+                const D = p2.y - p1.y;
+                const dot = A * C + B * D;
+                const lenSq = C * C + D * D;
+                let param = -1;
+                if (lenSq !== 0) param = dot / lenSq;
+
+                let xx, yy;
+                if (param < 0) {
+                    xx = p1.x;
+                    yy = p1.y;
+                } else if (param > 1) {
+                    xx = p2.x;
+                    yy = p2.y;
+                } else {
+                    xx = p1.x + param * C;
+                    yy = p1.y + param * D;
+                }
+
+                const distance = Math.hypot(x - xx, y - yy);
+                if (distance < 45) { // Check proximity to pathway limit
+                    isNearPath = true;
+                    break;
+                }
+            }
+
+            if (isNearPath) {
+                // Return coin since position was occupied or blocked
+                return;
+            }
+
+            // Successfully purchase and insert tower
+            towers.push(new Tower(x, y, type));
+            paws -= currentCost;
+        }
+
+        // Draw track layout on responsive Canvas
+        function drawTrack() {
+            const scaledPath = getScaledPath();
+            
+            // Draw background pathway borders (lawn outline)
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 55;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            scaledPath.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+            ctx.stroke();
+
+            // Draw clean main walkway color
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 45;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            scaledPath.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+            ctx.stroke();
+        }
+
+        // Resize Canvas safely to maintain exact coordinate systems
+        function resize() { 
+            canvas.width = canvas.parentElement.clientWidth; 
+            canvas.height = canvas.parentElement.clientHeight; 
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Game state restart mechanics
+        function restartGame() {
+            paws = 150;
+            lives = 10;
+            towers = [];
+            enemies = [];
+            projectiles = [];
+            currentRound = 0;
+            roundInProgress = false;
+            enemiesLeftToSpawn = 0;
+            
+            gameOverModal.classList.add('hidden');
+            
+            // Reset Button states
+            startBtn.disabled = false;
+            startBtn.classList.remove('bg-slate-800', 'text-slate-500', 'cursor-not-allowed');
+            startBtn.classList.add('bg-green-500', 'hover:bg-green-400', 'pulse-btn');
+            nextRoundText.innerText = '1';
+            startBtn.innerHTML = `<i class="fa-solid fa-play"></i> START ROUND <span>1</span>`;
+            document.getElementById('round-status-desc').innerText = "Click below to release the next waves of cats!";
+            roundDisplay.innerText = "Ready";
+        }
+
+        function update() {
+            frame++;
+            
+            // Spawner ticks
+            if (roundInProgress && enemiesLeftToSpawn > 0) {
+                enemySpawnTimer++;
+                // Spawn cat enemies with dynamic waves scaling
+                if (enemySpawnTimer > 50) {
+                    enemies.push(new Enemy(enemyBaseHealth));
+                    enemiesLeftToSpawn--;
+                    enemySpawnTimer = 0;
+                }
+            }
+
+            // Clear visual landscape
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Render path layout
+            drawTrack();
+            
+            // Loop active cats
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                const e = enemies[i];
+                e.move();
+                e.draw();
+                
+                if (e.health <= 0) { 
+                    enemies.splice(i, 1); 
+                    paws += 12; // Earn reward coins
+                }
+            }
+
+            // Loop active towers
+            towers.forEach(t => { 
+                t.update(); 
+                t.draw(); 
+            });
+
+            // Loop and clean out-of-bounds dynamic objects
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const p = projectiles[i];
+                p.update();
+                p.draw();
+                if (p.x < 0 || p.x > canvas.width || p.y < 0 || p.y > canvas.height) {
+                    projectiles.splice(i, 1);
+                }
+            }
+
+            // Check wave/round completion
+            if (roundInProgress && enemies.length === 0 && enemiesLeftToSpawn === 0) {
+                endRound();
+            }
+
+            // Bind current numbers to top panels
+            pawDisplay.innerText = paws;
+            lifeDisplay.innerText = lives;
+
+            // Health safety limits
+            if (lives <= 0) {
+                gameOverModal.classList.remove('hidden');
+            } else {
+                requestAnimationFrame(update);
+            }
+        }
+
+        // Initialize engine startup triggers
+        window.onload = function() {
+            resize();
+            update();
+        };
+    </script>
+</body>
+</html>
